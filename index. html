@@ -1,0 +1,455 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CHESS ARENA 32</title>
+
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;
+ background:#10131b;
+ color:white;
+ font-family:Arial,sans-serif;
+ overflow:hidden;
+}
+header{
+ height:65px;
+ display:flex;
+ justify-content:space-between;
+ align-items:center;
+ padding:0 15px;
+ background:#191e29;
+ border-bottom:1px solid #343b49;
+}
+.logo{font-size:19px;font-weight:bold;color:#e8bd71}
+#game{width:100%;height:calc(100dvh - 125px)}
+canvas{display:block}
+footer{
+ position:absolute;
+ bottom:0;
+ width:100%;
+ min-height:60px;
+ background:#191e29;
+ display:flex;
+ justify-content:center;
+ align-items:center;
+ gap:9px;
+ padding:10px;
+}
+button{
+ background:#c69a54;
+ color:#151515;
+ border:0;
+ border-radius:7px;
+ padding:11px 15px;
+ font-weight:bold;
+}
+#info{
+ position:absolute;
+ top:78px;
+ left:12px;
+ background:#222b38;
+ padding:12px;
+ border-radius:8px;
+ font-size:13px;
+}
+#loading{
+ position:absolute;
+ top:50%;
+ left:50%;
+ transform:translate(-50%,-50%);
+}
+</style>
+
+<script type="importmap">
+{
+ "imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.185.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.185.0/examples/jsm/"
+ }
+}
+</script>
+</head>
+
+<body>
+
+<header>
+ <div class="logo">♟ CHESS ARENA 32</div>
+ <div>PHASE 1 · 3D</div>
+</header>
+
+<div id="info">
+ <b>32 PLAYER CHESS</b><br>
+ Pieces: <span id="count">0</span>/32<br>
+ Selected: <span id="selected">None</span><br>
+ <span id="message">Select a piece</span>
+</div>
+
+<div id="loading">Loading 3D Chess...</div>
+<div id="game"></div>
+
+<footer>
+ <button id="reset">Reset Board</button>
+ <button id="view">Reset Camera</button>
+ <button id="rotate">Rotate View</button>
+</footer>
+
+<script type="module">
+import * as THREE from "three";
+import {OrbitControls} from
+"three/addons/controls/OrbitControls.js";
+
+// SCENE
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x10131b);
+
+const camera = new THREE.PerspectiveCamera(
+45, window.innerWidth/window.innerHeight,0.1,1000
+);
+camera.position.set(9,11,13);
+
+const renderer = new THREE.WebGLRenderer({
+antialias:true
+});
+renderer.setSize(
+window.innerWidth,
+window.innerHeight-125
+);
+renderer.setPixelRatio(
+Math.min(window.devicePixelRatio,1.5)
+);
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.15;
+
+document.getElementById("game").appendChild(
+renderer.domElement
+);
+
+document.getElementById("loading").style.display="none";
+
+// CAMERA CONTROLS
+const controls = new OrbitControls(
+camera,renderer.domElement
+);
+controls.enableDamping=true;
+controls.maxPolarAngle=Math.PI/2.05;
+controls.minDistance=8;
+controls.maxDistance=23;
+
+// LIGHTS
+scene.add(new THREE.AmbientLight(0xffffff,1.5));
+
+const light = new THREE.DirectionalLight(
+0xffffff,3
+);
+light.position.set(6,12,8);
+light.castShadow=true;
+scene.add(light);
+
+const fill = new THREE.PointLight(
+0xd6a45e,40,30
+);
+fill.position.set(-7,6,-6);
+scene.add(fill);
+
+// FLOOR
+const floor = new THREE.Mesh(
+new THREE.PlaneGeometry(200,200),
+new THREE.MeshStandardMaterial({
+color:0x171b24,roughness:0.8
+})
+);
+floor.rotation.x=-Math.PI/2;
+floor.position.y=-0.35;
+floor.receiveShadow=true;
+scene.add(floor);
+
+// BOARD
+const board = new THREE.Group();
+scene.add(board);
+
+const dark = new THREE.MeshStandardMaterial({
+color:0x57371f,roughness:0.35
+});
+const lightMat = new THREE.MeshStandardMaterial({
+color:0xe4c99d,roughness:0.4
+});
+
+const base = new THREE.Mesh(
+new THREE.BoxGeometry(8.5,0.35,8.5),
+new THREE.MeshStandardMaterial({
+color:0x392416,roughness:0.35
+})
+);
+base.position.y=-0.2;
+base.receiveShadow=true;
+board.add(base);
+
+const squares=[];
+
+for(let z=0;z<8;z++){
+ for(let x=0;x<8;x++){
+  const mat=(x+z)%2===0?lightMat:dark;
+  const tile=new THREE.Mesh(
+   new THREE.BoxGeometry(1,0.12,1),mat
+  );
+  tile.position.set(x-3.5,0,z-3.5);
+  tile.receiveShadow=true;
+  tile.userData.square={x,z};
+  board.add(tile);
+  squares.push(tile);
+ }
+}
+
+// PIECE MATERIALS
+const whiteMat=new THREE.MeshStandardMaterial({
+color:0xf1e7d1,metalness:0.12,roughness:0.23
+});
+const blackMat=new THREE.MeshStandardMaterial({
+color:0x202633,metalness:0.35,roughness:0.25
+});
+const goldMat=new THREE.MeshStandardMaterial({
+color:0xd7a54d,metalness:0.65,roughness:0.22
+});
+
+const pieces=[];
+const pieceMeshes=[];
+
+// CREATE 3D PIECE
+function createPiece(type,isWhite,x,z){
+
+ const group=new THREE.Group();
+ const mat=isWhite?whiteMat:blackMat;
+
+ function add(geometry,material,y,scale=1){
+  const mesh=new THREE.Mesh(geometry,material);
+  mesh.position.y=y;
+  mesh.scale.setScalar(scale);
+  mesh.castShadow=true;
+  mesh.receiveShadow=true;
+  group.add(mesh);
+  return mesh;
+ }
+
+ // Base
+ add(new THREE.CylinderGeometry(
+  0.36,0.4,0.15,32
+ ),goldMat,0.08);
+
+ add(new THREE.CylinderGeometry(
+  0.27,0.32,0.18,32
+ ),mat,0.22);
+
+ if(type==="Pawn"){
+  add(new THREE.SphereGeometry(
+   0.19,24,24
+  ),mat,0.52);
+ }
+
+ if(type==="Rook"){
+  add(new THREE.CylinderGeometry(
+   0.22,0.29,0.48,24
+  ),mat,0.52);
+  add(new THREE.BoxGeometry(
+   0.5,0.16,0.5
+  ),goldMat,0.84);
+ }
+
+ if(type==="Knight"){
+  const body=add(
+   new THREE.ConeGeometry(0.25,0.65,4),
+   mat,0.57
+  );
+  body.rotation.z=-0.25;
+  add(new THREE.SphereGeometry(
+   0.17,20,20
+  ),goldMat,0.91);
+ }
+
+ if(type==="Bishop"){
+  add(new THREE.ConeGeometry(
+   0.25,0.7,32
+  ),mat,0.62);
+  add(new THREE.SphereGeometry(
+   0.09,20,20
+  ),goldMat,1.03);
+ }
+
+ if(type==="Queen"){
+  add(new THREE.CylinderGeometry(
+   0.12,0.28,0.75,32
+  ),mat,0.65);
+  add(new THREE.SphereGeometry(
+   0.24,24,24
+  ),goldMat,1.12);
+  for(let i=0;i<5;i++){
+   const a=i*Math.PI*2/5;
+   const dot=add(
+    new THREE.SphereGeometry(0.07,12,12),
+    goldMat,1.2
+   );
+   dot.position.x=Math.cos(a)*0.22;
+   dot.position.z=Math.sin(a)*0.22;
+  }
+ }
+
+ if(type==="King"){
+  add(new THREE.CylinderGeometry(
+   0.13,0.3,0.8,32
+  ),mat,0.68);
+  add(new THREE.SphereGeometry(
+   0.18,24,24
+  ),goldMat,1.15);
+  add(new THREE.BoxGeometry(
+   0.08,0.48,0.08
+  ),goldMat,1.45);
+  const cross=add(
+   new THREE.BoxGeometry(0.32,0.08,0.08),
+   goldMat,1.48
+  );
+ }
+
+ group.position.set(x-3.5,0,z-3.5);
+ group.userData={
+  type,
+  white:isWhite,
+  startX:x,
+  startZ:z,
+  name:(isWhite?"White ":"Black ")+type
+ };
+
+ scene.add(group);
+ pieces.push(group);
+ pieceMeshes.push(group);
+}
+
+// INITIALIZE 32 PIECES
+function setupPieces(){
+
+ pieces.forEach(p=>scene.remove(p));
+ pieces.length=0;
+ pieceMeshes.length=0;
+
+ const back=[
+ "Rook","Knight","Bishop","Queen",
+ "King","Bishop","Knight","Rook"
+ ];
+
+ for(let x=0;x<8;x++){
+  createPiece(back[x],false,x,0);
+  createPiece("Pawn",false,x,1);
+  createPiece("Pawn",true,x,6);
+  createPiece(back[x],true,x,7);
+ }
+
+ document.getElementById("count").textContent=
+ pieces.length;
+}
+
+setupPieces();
+
+// SELECT AND MOVE (PHASE 1 DEMO ONLY)
+const raycaster=new THREE.Raycaster();
+const pointer=new THREE.Vector2();
+let selected=null;
+let rotating=false;
+
+function updateInfo(message){
+ document.getElementById("message").textContent=message;
+}
+
+renderer.domElement.addEventListener("pointerdown",e=>{
+
+ const rect=renderer.domElement.getBoundingClientRect();
+
+ pointer.x=((e.clientX-rect.left)/rect.width)*2-1;
+ pointer.y=-((e.clientY-rect.top)/rect.height)*2+1;
+
+ raycaster.setFromCamera(pointer,camera);
+
+ const hits=raycaster.intersectObjects(
+ pieceMeshes,true
+ );
+
+ if(hits.length){
+
+  let obj=hits[0].object;
+  while(obj.parent && !obj.userData.type){
+   obj=obj.parent;
+  }
+
+  if(obj.userData.type){
+   selected=obj;
+   document.getElementById("selected").textContent=
+   obj.userData.name;
+   updateInfo("Piece selected");
+   return;
+  }
+ }
+
+ if(selected){
+  const squareHits=raycaster.intersectObjects(squares);
+
+  if(squareHits.length){
+   const pos=squareHits[0].object.userData.square;
+   selected.position.set(
+    pos.x-3.5,0,pos.z-3.5
+   );
+   selected=null;
+   document.getElementById("selected").textContent="None";
+   updateInfo("Demo move completed");
+  }
+ }
+});
+
+// RESET
+document.getElementById("reset").onclick=()=>{
+ selected=null;
+ document.getElementById("selected").textContent="None";
+ setupPieces();
+ updateInfo("Board reset");
+};
+
+// CAMERA
+document.getElementById("view").onclick=()=>{
+ camera.position.set(9,11,13);
+ controls.target.set(0,0,0);
+ controls.update();
+};
+
+document.getElementById("rotate").onclick=()=>{
+ rotating=!rotating;
+ updateInfo(rotating?"Auto rotate ON":"Auto rotate OFF");
+};
+
+// RESPONSIVE
+window.addEventListener("resize",()=>{
+ const w=document.getElementById("game").clientWidth;
+ const h=document.getElementById("game").clientHeight;
+ camera.aspect=w/h;
+ camera.updateProjectionMatrix();
+ renderer.setSize(w,h);
+});
+
+// RENDER LOOP
+renderer.setAnimationLoop(()=>{
+ if(rotating){
+  camera.position.applyAxisAngle(
+   new THREE.Vector3(0,1,0),0.003
+  );
+ }
+ controls.update();
+ renderer.render(scene,camera);
+});
+
+updateInfo("Ready - Select a chess piece");
+
+</script>
+</body>
+</html>
